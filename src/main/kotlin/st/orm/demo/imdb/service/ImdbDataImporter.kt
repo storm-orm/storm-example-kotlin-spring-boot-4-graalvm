@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
 import org.springframework.stereotype.Component
+import st.orm.AcceptAdvice
 import st.orm.demo.imdb.model.Genre
 import st.orm.demo.imdb.model.Movie
 import st.orm.demo.imdb.model.MovieGenre
@@ -78,6 +79,15 @@ class ImdbDataImporter(
         val characters: String?
     )
 
+    /**
+     * Runs the import during application startup, blocking until it finishes.
+     *
+     * The whole import is one transaction, which holds its connection while
+     * the dataset files are read between the writes. That is the point: a
+     * failure rolls everything back, so the idle-transaction advice is
+     * accepted here.
+     */
+    @AcceptAdvice("idle-transaction")
     override fun run(arguments: ApplicationArguments) {
         if (movieRepository.count() > 0) {
             logger.info("Movie data already present, skipping IMDB import.")

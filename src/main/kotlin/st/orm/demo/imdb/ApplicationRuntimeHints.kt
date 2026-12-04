@@ -5,6 +5,7 @@ import org.springframework.aot.hint.RuntimeHints
 import org.springframework.aot.hint.RuntimeHintsRegistrar
 import org.springframework.aot.hint.TypeReference
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider
+import st.orm.demo.imdb.repository.ProlificActor
 
 /**
  * The application's own reachability metadata. Storm ships its native-image
@@ -18,8 +19,10 @@ import org.springframework.context.annotation.ClassPathScanningCandidateComponen
  *   collection types (even String.isEmpty()).
  * - **Jackson 3**: Spring resolves the JsonMapper reflectively when it
  *   builds the HTTP message converters.
- * - **View models**: query result shapes and API models are read
- *   reflectively by Thymeleaf/SpEL and the serialization infrastructure.
+ * - **View models**: view and API models are read reflectively by
+ *   Thymeleaf/SpEL and the serialization infrastructure. The result types a
+ *   query selects into are marked @GenerateMetamodel, and Storm registers
+ *   those itself.
  */
 internal class ApplicationRuntimeHints : RuntimeHintsRegistrar {
 
@@ -53,18 +56,19 @@ internal class ApplicationRuntimeHints : RuntimeHintsRegistrar {
                 MemberCategory.INVOKE_PUBLIC_METHODS)
         }
 
-        // View models, result shapes, API models, and generated kotlinx
-        // serializers from the application packages.
+        // View models, API models, and generated kotlinx serializers from the
+        // application packages. The repository package is not among them: Storm
+        // registers the result types it selects into, which leaves ProlificActor,
+        // a shape the repository assembles itself.
         val scanner = ClassPathScanningCandidateComponentProvider(false)
         scanner.addIncludeFilter { _, _ -> true }
-        listOf("model", "repository", "service", "serialization", "web").forEach { subpackage ->
-            scanner.findCandidateComponents("st.orm.demo.imdb.$subpackage")
-                .mapNotNull { it.beanClassName }
-                .forEach { name ->
-                    hints.reflection().registerType(TypeReference.of(name),
-                        MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
-                        MemberCategory.INVOKE_PUBLIC_METHODS)
-                }
+        val scanned = listOf("model", "service", "serialization", "web").flatMap { subpackage ->
+            scanner.findCandidateComponents("st.orm.demo.imdb.$subpackage").mapNotNull { it.beanClassName }
+        }
+        (scanned + ProlificActor::class.java.name).forEach { name ->
+            hints.reflection().registerType(TypeReference.of(name),
+                MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+                MemberCategory.INVOKE_PUBLIC_METHODS)
         }
     }
 }
