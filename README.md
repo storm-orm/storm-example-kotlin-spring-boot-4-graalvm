@@ -28,10 +28,15 @@ or simply do not work. Storm avoids those mechanisms by design:
 Since 1.13, Storm ships everything it needs itself: storm-core and
 storm-foundation carry GraalVM reachability metadata for their internal
 proxies and resources, and storm-spring contributes Spring AOT hints that
-register every entity, repository, and repository proxy automatically, driven
-by the compile-time type index. Repository scanning registers AOT-compatible
-FactoryBean definitions, so scanned repositories work in a native image
-without any configuration.
+register every entity and repository automatically, driven by the
+compile-time type index. The result types a query selects into, marked
+`@GenerateMetamodel`, such as `GenreMovieCount` or `FilmographyEntry`, are
+registered with them, so they need no hints of their own. On GraalVM for JDK
+24 and up, Storm writes a class for each repository interface during the image
+build, so the image calls the repository directly and keeps only the methods
+the app uses; on an older GraalVM each repository is a JDK proxy. Repository
+scanning registers AOT-compatible FactoryBean definitions, so scanned
+repositories work in a native image without any configuration.
 
 What is left is declared in
 [`ApplicationRuntimeHints`](src/main/kotlin/st/orm/demo/imdb/ApplicationRuntimeHints.kt),
@@ -41,7 +46,7 @@ and all of it is application-level, not Storm-level:
 |---|---|
 | Template-facing types | Thymeleaf evaluates expressions through SpEL, which reflectively invokes methods on whatever templates touch: `#numbers`-style utility objects and JDK value and collection types (even `String.isEmpty()`). |
 | Jackson 3 `JsonMapper` | Spring resolves it reflectively when building the HTTP message converters. |
-| View models | Query result shapes and API models, read reflectively by Thymeleaf/SpEL and the serialization infrastructure. |
+| View models | View and API models that Storm does not select into (`HomeView`, `MovieSearchItem`, ...), read reflectively by Thymeleaf/SpEL and the serialization infrastructure. |
 
 ## Stack
 
@@ -106,7 +111,7 @@ internet access.
 ```
 src/main/kotlin/st/orm/demo/imdb/
 ├── ApplicationRuntimeHints.kt  The application's native-image hints (see above)
-├── model/          Storm entities (@PK, @FK) and projections
+├── model/          Storm entities (@PK, @FK)
 ├── repository/     EntityRepository interfaces with QueryBuilder queries
 ├── service/        Business logic in suspend `transaction { }` blocks,
 │                   plus the streaming IMDB importer
@@ -126,8 +131,8 @@ Each part of the app demonstrates a Storm feature:
 - **Entities** (`model/`): immutable data classes with `@PK`, `@FK`, `@UK`,
   and composite keys (`MovieGenre`, `Principal`). `MovieView` and `PersonGallery`
   hold their foreign keys as `Ref`, so writing one never joins the referenced
-  graph; `MovieSummary` / `PersonSummary` are projections that select a subset
-  of columns.
+  graph. Each table has one entity, and the list pages, search and
+  suggestions read it too.
 - **Repositories** (`repository/`): `EntityRepository` interfaces with default
   methods using the type-safe QueryBuilder and generated metamodel
   (`Movie_.startYear`, `Principal_.person`). Aggregations return plain data
@@ -174,7 +179,10 @@ Storm generates. `EntitySchemaValidationTest` runs on PostgreSQL instead, throug
 `@StormTest(database = POSTGRESQL)`: Storm starts a Testcontainers-managed
 PostgreSQL once per test run and applies the Flyway migration to it, so the
 entities are validated against the schema and dialect the application deploys
-with. That one test needs Docker, like running the application does.
+with. `WatchlistSliceTest`, the `@DataStormTest` slice, runs on that container too,
+through `@DataStormTest(database = POSTGRESQL)`, because the migration it applies
+is written for PostgreSQL. These two tests need Docker, like running the
+application does.
 
 The Playwright interface tests run against a live application, which can be
 the native binary:

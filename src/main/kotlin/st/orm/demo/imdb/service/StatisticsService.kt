@@ -9,7 +9,7 @@ import st.orm.demo.imdb.repository.MovieGenreRepository
 import st.orm.demo.imdb.repository.MovieRepository
 import st.orm.demo.imdb.repository.PrincipalRepository
 import st.orm.demo.imdb.repository.ProlificActor
-import org.springframework.transaction.annotation.Transactional
+import st.orm.template.transactionBlocking
 
 /**
  * Everything the statistics page shows. Serializable, including the Storm
@@ -36,19 +36,18 @@ class StatisticsService(
      * backing cache stores the view as serialized JSON (see
      * CacheConfiguration) — safe because Storm entities are immutable.
      *
-     * This is the one declarative example in this application: the rest of
-     * the services use Storm's programmatic transaction { } API. Both run
-     * through the same Spring transaction manager, so they compose freely —
-     * the Storm repository calls below join this @Transactional transaction.
-     * (@Cacheable and @Transactional do not support suspend functions
-     * without the Reactor bridge, so this method is deliberately blocking.)
+     * This is the one blocking service method in this application, because
+     * @Cacheable does not support suspend functions without the Reactor
+     * bridge. The other services use the suspending transaction { }; blocking
+     * code opens its transaction with transactionBlocking { }, which gives all
+     * the queries of the page one read-only transaction.
      */
     @Cacheable(STATISTICS_CACHE)
-    @Transactional(readOnly = true)
-    fun buildStatisticsView(): StatisticsView {
+    fun buildStatisticsView(): StatisticsView = transactionBlocking(readOnly = true) {
         val decades = movieRepository.countMoviesPerDecade()
-        return StatisticsView(
+        StatisticsView(
             decades = decades,
+            // The decades are in memory for the chart; the largest count scales its bars.
             maxDecadeCount = decades.maxOfOrNull { it.movieCount } ?: 1L,
             genreStatistics = movieGenreRepository.findGenreRatingStatistics(
                 GENRE_MINIMUM_MOVIE_COUNT, GENRE_LIMIT),
